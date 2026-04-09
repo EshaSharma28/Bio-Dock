@@ -1,0 +1,1445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bio-Dock: Complete Molecular Platform</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://3Dmol.org/build/3Dmol-min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        .gradient-bg {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        .glass-effect {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+        .loading-spinner {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #3b82f6;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .status-indicator {
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+        .molecule-viewer {
+            height: 500px;
+            background: linear-gradient(45deg, #f0f9ff 0%, #e0f2fe 100%);
+            border-radius: 12px;
+            position: relative;
+            overflow: hidden;
+        }
+        .tab-active {
+            border-bottom: 3px solid #3b82f6;
+            color: #3b82f6;
+        }
+        .prediction-card {
+            transition: all 0.3s ease;
+        }
+        .prediction-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(0,0,0,0.1);
+        }
+        .tooltip {
+            position: relative;
+        }
+        .tooltip:hover::after {
+            content: attr(data-tooltip);
+            position: absolute;
+            bottom: 100%;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #1f2937;
+            color: white;
+            padding: 0.5rem;
+            border-radius: 0.375rem;
+            font-size: 0.875rem;
+            white-space: nowrap;
+            z-index: 10;
+        }
+        .batch-table {
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .file-drop-zone {
+            border: 2px dashed #cbd5e1;
+            transition: all 0.3s ease;
+        }
+        .file-drop-zone.dragover {
+            border-color: #3b82f6;
+            background-color: #eff6ff;
+        }
+    </style>
+</head>
+<body class="bg-gray-50">
+    <!-- Header -->
+    <header class="gradient-bg text-white shadow-lg">
+        <div class="container mx-auto px-6 py-4">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center space-x-3">
+                    <i class="fas fa-atom text-3xl"></i>
+                    <div>
+                        <h1 class="text-2xl font-bold">Bio-Dock</h1>
+                        <p class="text-sm opacity-90">Complete Molecular Platform</p>
+                    </div>
+                </div>
+                <div class="flex items-center space-x-4">
+                    <span class="status-indicator">
+                        <i class="fas fa-circle text-green-400 text-xs"></i> System Ready
+                    </span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Navigation Tabs -->
+    <div class="bg-white shadow-sm border-b">
+        <div class="container mx-auto px-6">
+            <div class="flex space-x-8">
+                <button onclick="switchTab('docking')" id="tab-docking" class="py-4 px-2 font-medium text-gray-700 hover:text-blue-600 border-b-3 tab-active">
+                    <i class="fas fa-flask mr-2"></i>Molecular Docking
+                </button>
+                <button onclick="switchTab('ml-prediction')" id="tab-ml-prediction" class="py-4 px-2 font-medium text-gray-700 hover:text-blue-600 border-b-3">
+                    <i class="fas fa-brain mr-2"></i>ML Predictions
+                </button>
+                <button onclick="switchTab('comparison')" id="tab-comparison" class="py-4 px-2 font-medium text-gray-700 hover:text-blue-600 border-b-3">
+                    <i class="fas fa-chart-bar mr-2"></i>Multi-Target Analysis
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Content -->
+    <main class="container mx-auto px-6 py-8">
+        <!-- Docking Tab -->
+        <div id="docking-content" class="tab-content">
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <!-- Left Panel - Input Controls -->
+                <div class="lg:col-span-1 space-y-6">
+                    <!-- SMILES Input Card -->
+                    <div class="glass-effect rounded-xl shadow-lg p-6">
+                        <h2 class="text-xl font-semibold mb-4 flex items-center">
+                            <i class="fas fa-flask text-blue-600 mr-2"></i>
+                            Ligand Input
+                        </h2>
+                        
+                        <div class="space-y-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">
+                                    SMILES String
+                                </label>
+                                <div class="relative">
+                                    <input 
+                                        type="text" 
+                                        id="smiles-input" 
+                                        placeholder="e.g., CC(=O)OC1=CC=CC=C1C(=O)O"
+                                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent pr-10"
+                                        oninput="validateSMILESOnInput()"
+                                    >
+                                    <button 
+                                        onclick="validateSMILES()"
+                                        class="absolute right-2 top-2 text-gray-400 hover:text-blue-600 tooltip"
+                                        data-tooltip="Validate SMILES"
+                                    >
+                                        <i class="fas fa-check-circle"></i>
+                                    </button>
+                                </div>
+                                <div id="smiles-validation" class="mt-1 text-xs"></div>
+                                <p class="text-xs text-gray-500 mt-1">
+                                    Enter SMILES notation for your drug molecule
+                                </p>
+                            </div>
+
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">
+                                    Quick Examples
+                                </label>
+                                <div class="grid grid-cols-2 gap-2">
+                                    <button onclick="setSMILES('CC(=O)OC1=CC=CC=C1C(=O)O')" class="text-xs bg-gray-100 hover:bg-gray-200 px-2 py-1 rounded">
+                                        Aspirin
+                                    </button>
+                                    <button onclick="setSMILES('CN1C=NC2=C1C(=O)N(C(=O)N2C)C')" class="text-xs bg-gray-100 hover:bg-gray-200 px-2 py-1 rounded">
+                                        Caffeine
+                                    </button>
+                                    <button onclick="setSMILES('CC(C)NC1=CC=C(C=C1)C(=O)O')" class="text-xs bg-gray-100 hover:bg-gray-200 px-2 py-1 rounded">
+                                        Ibuprofen
+                                    </button>
+                                    <button onclick="setSMILES('CC12CCC3C(C1CCC2O)CCC4=CC(=O)CCC34C')" class="text-xs bg-gray-100 hover:bg-gray-200 px-2 py-1 rounded">
+                                        Prednisone
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Target Selection Card -->
+                    <div class="glass-effect rounded-xl shadow-lg p-6">
+                        <h2 class="text-xl font-semibold mb-4 flex items-center">
+                            <i class="fas fa-bullseye text-red-600 mr-2"></i>
+                            Disease Targets
+                        </h2>
+                        
+                        <div class="space-y-3 max-h-96 overflow-y-auto">
+                            <!-- Viral Diseases -->
+                            <div class="border-b pb-3">
+                                <h4 class="text-sm font-semibold text-gray-600 mb-2">Viral Diseases</h4>
+                                <label class="flex items-center p-2 hover:bg-gray-50 rounded cursor-pointer">
+                                    <input type="radio" name="target" value="6LU7" checked class="mr-3">
+                                    <div>
+                                        <div class="font-medium text-sm">COVID-19 Main Protease</div>
+                                        <div class="text-xs text-gray-500">PDB: 6LU7 • Antiviral Target</div>
+                                    </div>
+                                </label>
+                                <label class="flex items-center p-2 hover:bg-gray-50 rounded cursor-pointer">
+                                    <input type="radio" name="target" value="6M03" class="mr-3">
+                                    <div>
+                                        <div class="font-medium text-sm">SARS-CoV-2 RBD</div>
+                                        <div class="text-xs text-gray-500">PDB: 6M03 • Spike Protein</div>
+                                    </div>
+                                </label>
+                                <label class="flex items-center p-2 hover:bg-gray-50 rounded cursor-pointer">
+                                    <input type="radio" name="target" value="3B7E" class="mr-3">
+                                    <div>
+                                        <div class="font-medium text-sm">Influenza Neuraminidase</div>
+                                        <div class="text-xs text-gray-500">PDB: 3B7E • Antiviral Target</div>
+                                    </div>
+                                </label>
+                                <label class="flex items-center p-2 hover:bg-gray-50 rounded cursor-pointer">
+                                    <input type="radio" name="target" value="1HXB" class="mr-3">
+                                    <div>
+                                        <div class="font-medium text-sm">HIV-1 Protease</div>
+                                        <div class="text-xs text-gray-500">PDB: 1HXB • Antiviral Target</div>
+                                    </div>
+                                </label>
+                            </div>
+
+                            <!-- Cancer -->
+                            <div class="border-b pb-3">
+                                <h4 class="text-sm font-semibold text-gray-600 mb-2">Cancer</h4>
+                                <label class="flex items-center p-2 hover:bg-gray-50 rounded cursor-pointer">
+                                    <input type="radio" name="target" value="1M17" class="mr-3">
+                                    <div>
+                                        <div class="font-medium text-sm">EGFR Kinase</div>
+                                        <div class="text-xs text-gray-500">PDB: 1M17 • Cancer Target</div>
+                                    </div>
+                                </label>
+                                <label class="flex items-center p-2 hover:bg-gray-50 rounded cursor-pointer">
+                                    <input type="radio" name="target" value="3PP0" class="mr-3">
+                                    <div>
+                                        <div class="font-medium text-sm">HER2 Receptor</div>
+                                        <div class="text-xs text-gray-500">PDB: 3PP0 • Breast Cancer</div>
+                                    </div>
+                                </label>
+                                <label class="flex items-center p-2 hover:bg-gray-50 rounded cursor-pointer">
+                                    <input type="radio" name="target" value="1IEP" class="mr-3">
+                                    <div>
+                                        <div class="font-medium text-sm">BCR-ABL Kinase</div>
+                                        <div class="text-xs text-gray-500">PDB: 1IEP • Leukemia Target</div>
+                                    </div>
+                                </label>
+                                <label class="flex items-center p-2 hover:bg-gray-50 rounded cursor-pointer">
+                                    <input type="radio" name="target" value="5J8O" class="mr-3">
+                                    <div>
+                                        <div class="font-medium text-sm">PD-L1</div>
+                                        <div class="text-xs text-gray-500">PDB: 5J8O • Immunotherapy</div>
+                                    </div>
+                                </label>
+                            </div>
+
+                            <!-- Metabolic -->
+                            <div class="border-b pb-3">
+                                <h4 class="text-sm font-semibold text-gray-600 mb-2">Metabolic</h4>
+                                <label class="flex items-center p-2 hover:bg-gray-50 rounded cursor-pointer">
+                                    <input type="radio" name="target" value="2G5N" class="mr-3">
+                                    <div>
+                                        <div class="font-medium text-sm">DPP-4</div>
+                                        <div class="text-xs text-gray-500">PDB: 2G5N • Diabetes Target</div>
+                                    </div>
+                                </label>
+                                <label class="flex items-center p-2 hover:bg-gray-50 rounded cursor-pointer">
+                                    <input type="radio" name="target" value="5VEX" class="mr-3">
+                                    <div>
+                                        <div class="font-medium text-sm">GLP-1 Receptor</div>
+                                        <div class="text-xs text-gray-500">PDB: 5VEX • Diabetes Target</div>
+                                    </div>
+                                </label>
+                                <label class="flex items-center p-2 hover:bg-gray-50 rounded cursor-pointer">
+                                    <input type="radio" name="target" value="4INS" class="mr-3">
+                                    <div>
+                                        <div class="font-medium text-sm">Insulin Receptor</div>
+                                        <div class="text-xs text-gray-500">PDB: 4INS • Diabetes Target</div>
+                                    </div>
+                                </label>
+                            </div>
+
+                            <!-- Neurological -->
+                            <div class="border-b pb-3">
+                                <h4 class="text-sm font-semibold text-gray-600 mb-2">Neurological</h4>
+                                <label class="flex items-center p-2 hover:bg-gray-50 rounded cursor-pointer">
+                                    <input type="radio" name="target" value="2LFM" class="mr-3">
+                                    <div>
+                                        <div class="font-medium text-sm">Amyloid-Beta</div>
+                                        <div class="text-xs text-gray-500">PDB: 2LFM • Alzheimer's Target</div>
+                                    </div>
+                                </label>
+                                <label class="flex items-center p-2 hover:bg-gray-50 rounded cursor-pointer">
+                                    <input type="radio" name="target" value="5O3L" class="mr-3">
+                                    <div>
+                                        <div class="font-medium text-sm">Tau Protein</div>
+                                        <div class="text-xs text-gray-500">PDB: 5O3L • Alzheimer's Target</div>
+                                    </div>
+                                </label>
+                                <label class="flex items-center p-2 hover:bg-gray-50 rounded cursor-pointer">
+                                    <input type="radio" name="target" value="1ACJ" class="mr-3">
+                                    <div>
+                                        <div class="font-medium text-sm">Acetylcholinesterase</div>
+                                        <div class="text-xs text-gray-500">PDB: 1ACJ • Alzheimer's Target</div>
+                                    </div>
+                                </label>
+                            </div>
+
+                            <!-- Inflammatory -->
+                            <div class="border-b pb-3">
+                                <h4 class="text-sm font-semibold text-gray-600 mb-2">Inflammatory</h4>
+                                <label class="flex items-center p-2 hover:bg-gray-50 rounded cursor-pointer">
+                                    <input type="radio" name="target" value="2AZ5" class="mr-3">
+                                    <div>
+                                        <div class="font-medium text-sm">TNF-Alpha</div>
+                                        <div class="text-xs text-gray-500">PDB: 2AZ5 • Inflammation Target</div>
+                                    </div>
+                                </label>
+                                <label class="flex items-center p-2 hover:bg-gray-50 rounded cursor-pointer">
+                                    <input type="radio" name="target" value="1ALU" class="mr-3">
+                                    <div>
+                                        <div class="font-medium text-sm">IL-6</div>
+                                        <div class="text-xs text-gray-500">PDB: 1ALU • Inflammation Target</div>
+                                    </div>
+                                </label>
+                                <label class="flex items-center p-2 hover:bg-gray-50 rounded cursor-pointer">
+                                    <input type="radio" name="target" value="1SVC" class="mr-3">
+                                    <div>
+                                        <div class="font-medium text-sm">NF-kappa B</div>
+                                        <div class="text-xs text-gray-500">PDB: 1SVC • Inflammation Target</div>
+                                    </div>
+                                </label>
+                            </div>
+
+                            <!-- Cardiovascular -->
+                            <div>
+                                <h4 class="text-sm font-semibold text-gray-600 mb-2">Cardiovascular</h4>
+                                <label class="flex items-center p-2 hover:bg-gray-50 rounded cursor-pointer">
+                                    <input type="radio" name="target" value="1O86" class="mr-3">
+                                    <div>
+                                        <div class="font-medium text-sm">ACE</div>
+                                        <div class="text-xs text-gray-500">PDB: 1O86 • Hypertension Target</div>
+                                    </div>
+                                </label>
+                                <label class="flex items-center p-2 hover:bg-gray-50 rounded cursor-pointer">
+                                    <input type="radio" name="target" value="1HW9" class="mr-3">
+                                    <div>
+                                        <div class="font-medium text-sm">HMG-CoA Reductase</div>
+                                        <div class="text-xs text-gray-500">PDB: 1HW9 • Cholesterol Target</div>
+                                    </div>
+                                </label>
+                                <label class="flex items-center p-2 hover:bg-gray-50 rounded cursor-pointer">
+                                    <input type="radio" name="target" value="2P16" class="mr-3">
+                                    <div>
+                                        <div class="font-medium text-sm">Factor Xa</div>
+                                        <div class="text-xs text-gray-500">PDB: 2P16 • Anticoagulant Target</div>
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Action Buttons -->
+                    <div class="space-y-3">
+                        <button 
+                            onclick="startDocking()"
+                            class="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 px-4 rounded-lg transition duration-200 flex items-center justify-center"
+                        >
+                            <i class="fas fa-play mr-2"></i>
+                            Start Docking
+                        </button>
+                        <button 
+                            onclick="clearResults()"
+                            class="w-full bg-gray-500 hover:bg-gray-600 text-white font-semibold py-3 px-4 rounded-lg transition duration-200 flex items-center justify-center"
+                        >
+                            <i class="fas fa-trash mr-2"></i>
+                            Clear Results
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Right Panel - Visualization -->
+                <div class="lg:col-span-2 space-y-6">
+                    <!-- Status Card -->
+                    <div class="glass-effect rounded-xl shadow-lg p-6">
+                        <h2 class="text-xl font-semibold mb-4 flex items-center">
+                            <i class="fas fa-chart-line text-green-600 mr-2"></i>
+                            Docking Status
+                        </h2>
+                        <div id="status-container" class="space-y-3">
+                            <div class="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                                <span class="text-sm font-medium">System Status</span>
+                                <span class="text-sm text-green-600">Ready</span>
+                            </div>
+                            <div class="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                                <span class="text-sm font-medium">Ligand Status</span>
+                                <span class="text-sm text-gray-500">Not loaded</span>
+                            </div>
+                            <div class="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                                <span class="text-sm font-medium">Docking Progress</span>
+                                <span class="text-sm text-gray-500">Idle</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 3D Visualization -->
+                    <div class="glass-effect rounded-xl shadow-lg p-6">
+                        <div class="flex items-center justify-between mb-4">
+                            <h2 class="text-xl font-semibold flex items-center">
+                                <i class="fas fa-cube text-purple-600 mr-2"></i>
+                                3D Molecular Viewer
+                            </h2>
+                            <div class="flex space-x-2">
+                                <button onclick="resetView()" class="text-gray-600 hover:text-blue-600 tooltip" data-tooltip="Reset View">
+                                    <i class="fas fa-undo"></i>
+                                </button>
+                                <button onclick="toggleStyle()" class="text-gray-600 hover:text-blue-600 tooltip" data-tooltip="Toggle Style">
+                                    <i class="fas fa-palette"></i>
+                                </button>
+                                <button onclick="loadAllTargets()" class="text-gray-600 hover:text-blue-600 tooltip" data-tooltip="Load All Targets">
+                                    <i class="fas fa-layer-group"></i>
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <div id="molecule-viewer" class="molecule-viewer">
+                            <div class="flex items-center justify-center h-full">
+                                <div class="text-center">
+                                    <i class="fas fa-cube text-6xl text-gray-300 mb-4"></i>
+                                    <p class="text-gray-500">Upload a structure or start docking to visualize</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- File Upload -->
+                        <div class="mt-4">
+                            <label class="block text-sm font-medium text-gray-700 mb-2">
+                                Upload Structure File
+                            </label>
+                            <input 
+                                type="file" 
+                                id="file-upload" 
+                                accept=".pdb,.pdbqt,.mol2,.sdf"
+                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                                onchange="handleFileUpload(event)"
+                            >
+                        </div>
+                    </div>
+
+                    <!-- Results Card -->
+                    <div class="glass-effect rounded-xl shadow-lg p-6">
+                        <h2 class="text-xl font-semibold mb-4 flex items-center">
+                            <i class="fas fa-chart-bar text-orange-600 mr-2"></i>
+                            Docking Results
+                        </h2>
+                        <div id="results-container">
+                            <div class="text-center py-8 text-gray-500">
+                                <i class="fas fa-chart-bar text-4xl mb-3"></i>
+                                <p>No results available yet</p>
+                                <p class="text-sm">Run a docking simulation to see results</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ML Prediction Tab -->
+        <div id="ml-prediction-content" class="tab-content hidden">
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <!-- ML Input -->
+                <div class="glass-effect rounded-xl shadow-lg p-6">
+                    <h2 class="text-xl font-semibold mb-4 flex items-center">
+                        <i class="fas fa-brain text-purple-600 mr-2"></i>
+                        ML Drug Properties Prediction
+                    </h2>
+                    
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">
+                                Drug SMILES
+                            </label>
+                            <input 
+                                type="text" 
+                                id="ml-smiles-input" 
+                                placeholder="Enter drug SMILES for ML analysis"
+                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500"
+                                oninput="validateMLSMILESOnInput()"
+                            >
+                            <div id="ml-smiles-validation" class="mt-1 text-xs"></div>
+                        </div>
+                        
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">
+                                Target Protein
+                            </label>
+                            <select id="ml-target-protein" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500">
+                                <option value="">Select Target Protein</option>
+                                <optgroup label="Viral Diseases">
+                                    <option value="6LU7">COVID-19 Main Protease</option>
+                                    <option value="6M03">SARS-CoV-2 RBD</option>
+                                    <option value="3B7E">Influenza Neuraminidase</option>
+                                    <option value="1HXB">HIV-1 Protease</option>
+                                </optgroup>
+                                <optgroup label="Cancer">
+                                    <option value="1M17">EGFR Kinase</option>
+                                    <option value="3PP0">HER2 Receptor</option>
+                                    <option value="1IEP">BCR-ABL Kinase</option>
+                                    <option value="5J8O">PD-L1</option>
+                                </optgroup>
+                                <optgroup label="Metabolic">
+                                    <option value="2G5N">DPP-4</option>
+                                    <option value="5VEX">GLP-1 Receptor</option>
+                                    <option value="4INS">Insulin Receptor</option>
+                                </optgroup>
+                                <optgroup label="Neurological">
+                                    <option value="2LFM">Amyloid-Beta</option>
+                                    <option value="5O3L">Tau Protein</option>
+                                    <option value="1ACJ">Acetylcholinesterase</option>
+                                </optgroup>
+                            </select>
+                        </div>
+                        
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-2">
+                                ML Model
+                            </label>
+                            <select id="ml-model" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500">
+                                <option value="all">All Models</option>
+                                <option value="admet">ADMET Predictor</option>
+                                <option value="bioactivity">Bioactivity Classifier</option>
+                                <option value="toxicity">Toxicity Detector</option>
+                                <option value="solubility">Solubility Predictor</option>
+                            </select>
+                        </div>
+                        
+                        <button 
+                            onclick="runMLPrediction()"
+                            class="w-full bg-purple-600 hover:bg-purple-700 text-white font-semibold py-3 px-4 rounded-lg transition duration-200"
+                        >
+                            <i class="fas fa-brain mr-2"></i>
+                            Run ML Prediction
+                        </button>
+                    </div>
+                </div>
+
+                <!-- ML Results -->
+                <div class="glass-effect rounded-xl shadow-lg p-6">
+                    <h2 class="text-xl font-semibold mb-4 flex items-center">
+                        <i class="fas fa-chart-pie text-green-600 mr-2"></i>
+                        Prediction Results
+                    </h2>
+                    <div id="ml-results-container">
+                        <div class="text-center py-8 text-gray-500">
+                            <i class="fas fa-brain text-4xl mb-3"></i>
+                            <p>Enter a SMILES string and run prediction</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ML Charts -->
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6">
+                <div class="glass-effect rounded-xl shadow-lg p-6">
+                    <h3 class="text-lg font-semibold mb-4">ADMET Properties</h3>
+                    <div id="admet-chart" style="height: 300px;"></div>
+                </div>
+                <div class="glass-effect rounded-xl shadow-lg p-6">
+                    <h3 class="text-lg font-semibold mb-4">Bioactivity Scores</h3>
+                    <div id="bioactivity-chart" style="height: 300px;"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Multi-Target Analysis Tab -->
+        <div id="comparison-content" class="tab-content hidden">
+            <div class="glass-effect rounded-xl shadow-lg p-6 mb-6">
+                <h2 class="text-xl font-semibold mb-4 flex items-center">
+                    <i class="fas fa-chart-line text-blue-600 mr-2"></i>
+                    Comparative Analysis
+                </h2>
+                
+                <div class="mb-4">
+                    <label class="block text-sm font-medium text-gray-700 mb-2">
+                        Drug SMILES for Comparison
+                    </label>
+                    <div class="flex gap-3">
+                        <input 
+                            type="text" 
+                            id="comparison-smiles" 
+                            placeholder="Enter SMILES to compare across all targets"
+                            class="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500"
+                        >
+                        <button 
+                            onclick="runComparison()"
+                            class="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-6 rounded-lg transition duration-200"
+                        >
+                            <i class="fas fa-balance-scale mr-2"></i>
+                            Compare All Targets
+                        </button>
+                    </div>
+                </div>
+                
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <div class="text-center">
+                        <h3 class="text-lg font-semibold mb-2">COVID-19 Target</h3>
+                        <div id="covid-analysis" class="h-64 bg-gray-50 rounded-lg flex items-center justify-center">
+                            <p class="text-gray-500">No data</p>
+                        </div>
+                    </div>
+                    <div class="text-center">
+                        <h3 class="text-lg font-semibold mb-2">Alzheimer's Target</h3>
+                        <div id="alzheimer-analysis" class="h-64 bg-gray-50 rounded-lg flex items-center justify-center">
+                            <p class="text-gray-500">No data</p>
+                        </div>
+                    </div>
+                    <div class="text-center">
+                        <h3 class="text-lg font-semibold mb-2">Diabetes Target</h3>
+                        <div id="diabetes-analysis" class="h-64 bg-gray-50 rounded-lg flex items-center justify-center">
+                            <p class="text-gray-500">No data</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Comparison Results -->
+            <div id="comparison-results" class="hidden">
+                <div class="glass-effect rounded-xl shadow-lg p-6">
+                    <h3 class="text-lg font-semibold mb-4">Detailed Comparison Results</h3>
+                    <div id="comparison-table"></div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed top-4 right-4 z-50 space-y-2"></div>
+
+    <script>
+        // Global variables
+        let viewer = null;
+        let currentStyle = 'stick';
+        let dockingInProgress = false;
+        let allTargetsLoaded = false;
+
+        // Initialize 3D viewer
+        function initViewer() {
+            const element = document.getElementById('molecule-viewer');
+            viewer = $3Dmol.createViewer(element, {
+                backgroundColor: 'white',
+                backgroundAlpha: 0.9
+            });
+        }
+
+        // Tab switching
+        function switchTab(tabName) {
+            // Hide all content
+            document.querySelectorAll('.tab-content').forEach(content => {
+                content.classList.add('hidden');
+            });
+            
+            // Remove active class from all tabs
+            document.querySelectorAll('[id^="tab-"]').forEach(tab => {
+                tab.classList.remove('tab-active');
+            });
+            
+            // Show selected content
+            document.getElementById(`${tabName}-content`).classList.remove('hidden');
+            document.getElementById(`tab-${tabName}`).classList.add('tab-active');
+        }
+
+        // Show toast notification
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            
+            const bgColor = {
+                'success': 'bg-green-500',
+                'error': 'bg-red-500',
+                'warning': 'bg-yellow-500',
+                'info': 'bg-blue-500'
+            }[type];
+
+            toast.className = `${bgColor} text-white px-6 py-3 rounded-lg shadow-lg transform transition-all duration-300 translate-x-full`;
+            toast.innerHTML = `
+                <div class="flex items-center">
+                    <i class="fas fa-${type === 'success' ? 'check' : type === 'error' ? 'times' : 'info'}-circle mr-2"></i>
+                    <span>${message}</span>
+                </div>
+            `;
+            
+            container.appendChild(toast);
+            
+            setTimeout(() => {
+                toast.classList.remove('translate-x-full');
+            }, 100);
+            
+            setTimeout(() => {
+                toast.classList.add('translate-x-full');
+                setTimeout(() => {
+                    container.removeChild(toast);
+                }, 300);
+            }, 3000);
+        }
+
+        // Set SMILES input
+        function setSMILES(smiles) {
+            document.getElementById('smiles-input').value = smiles;
+            document.getElementById('ml-smiles-input').value = smiles;
+            validateSMILESOnInput();
+            showToast(`SMILES set: ${smiles}`, 'info');
+        }
+
+        // Validate SMILES on input
+        function validateSMILESOnInput() {
+            const input = document.getElementById('smiles-input').value.trim();
+            const validationDiv = document.getElementById('smiles-validation');
+            
+            if (!input) {
+                validationDiv.innerHTML = '';
+                return false;
+            }
+            
+            // Basic SMILES validation
+            const validSMILES = /^[A-Za-z0-9@+\-\[\]\(\)\/\\=#$]+$/;
+            if (!validSMILES.test(input)) {
+                validationDiv.innerHTML = '<span class="text-red-500"><i class="fas fa-times-circle mr-1"></i>Invalid SMILES format</span>';
+                return false;
+            }
+            
+            validationDiv.innerHTML = '<span class="text-green-500"><i class="fas fa-check-circle mr-1"></i>Valid SMILES format</span>';
+            return true;
+        }
+
+        // Validate ML SMILES on input
+        function validateMLSMILESOnInput() {
+            const input = document.getElementById('ml-smiles-input').value.trim();
+            const validationDiv = document.getElementById('ml-smiles-validation');
+            
+            if (!input) {
+                validationDiv.innerHTML = '';
+                return false;
+            }
+            
+            // Basic SMILES validation
+            const validSMILES = /^[A-Za-z0-9@+\-\[\]\(\)\/\\=#$]+$/;
+            if (!validSMILES.test(input)) {
+                validationDiv.innerHTML = '<span class="text-red-500"><i class="fas fa-times-circle mr-1"></i>Invalid SMILES format</span>';
+                return false;
+            }
+            
+            validationDiv.innerHTML = '<span class="text-green-500"><i class="fas fa-check-circle mr-1"></i>Valid SMILES format</span>';
+            return true;
+        }
+
+        // Validate SMILES (basic validation)
+        function validateSMILES() {
+            const input = document.getElementById('smiles-input').value.trim();
+            if (!input) {
+                showToast('Please enter a SMILES string', 'warning');
+                return false;
+            }
+            
+            if (validateSMILESOnInput()) {
+                showToast('SMILES format is valid', 'success');
+                return true;
+            } else {
+                showToast('Invalid SMILES format', 'error');
+                return false;
+            }
+        }
+
+        // Get selected target
+        function getSelectedTarget() {
+            return document.querySelector('input[name="target"]:checked').value;
+        }
+
+        // Update status display
+        function updateStatus(ligand, system, progress) {
+            const container = document.getElementById('status-container');
+            container.innerHTML = `
+                <div class="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                    <span class="text-sm font-medium">System Status</span>
+                    <span class="text-sm ${system === 'Ready' ? 'text-green-600' : 'text-yellow-600'}">${system}</span>
+                </div>
+                <div class="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                    <span class="text-sm font-medium">Ligand Status</span>
+                    <span class="text-sm ${ligand === 'Ready' ? 'text-green-600' : 'text-gray-500'}">${ligand}</span>
+                </div>
+                <div class="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                    <span class="text-sm font-medium">Docking Progress</span>
+                    <span class="text-sm ${progress === 'Idle' ? 'text-gray-500' : 'text-blue-600'}">${progress}</span>
+                </div>
+            `;
+        }
+
+        // Load all targets for comparison
+        async function loadAllTargets() {
+            if (allTargetsLoaded) {
+                showToast('All targets already loaded', 'info');
+                return;
+            }
+
+            if (!viewer) {
+                initViewer();
+            }
+
+            viewer.clear();
+            showToast('Loading all disease targets for comparison...', 'info');
+            
+            // Mock loading all targets - in real implementation, load actual PDB files
+            const targets = [
+                { id: '6LU7', name: 'COVID-19', color: 'red' },
+                { id: '1ACJ', name: 'Alzheimer\'s', color: 'blue' },
+                { id: '1PZS', name: 'Diabetes', color: 'green' }
+            ];
+
+            for (const target of targets) {
+                try {
+                    // In a real implementation, you'd load actual PDB files
+                    // For now, we'll show a placeholder
+                    const mockPdb = `MOCK_PDB_FOR_${target.id}`;
+                    viewer.addModel(mockPdb, 'pdb');
+                    viewer.setStyle({model: viewer.getModelCount() - 1}, 
+                        {cartoon: {color: target.color}});
+                } catch (error) {
+                    console.error(`Failed to load ${target.name}:`, error);
+                }
+            }
+
+            viewer.zoomTo();
+            viewer.render();
+            allTargetsLoaded = true;
+            showToast('All targets loaded for comparison', 'success');
+        }
+
+        // Start docking process
+        async function startDocking() {
+            if (dockingInProgress) {
+                showToast('Docking already in progress', 'warning');
+                return;
+            }
+
+            const smiles = document.getElementById('smiles-input').value.trim();
+            if (!smiles) {
+                showToast('Please enter a SMILES string', 'warning');
+                return;
+            }
+
+            if (!validateSMILES()) {
+                return;
+            }
+
+            dockingInProgress = true;
+            const target = getSelectedTarget();
+            
+            updateStatus('Preparing...', 'Processing...', 'Starting...');
+            showToast('Starting docking simulation...', 'info');
+
+            try {
+                // Call backend API
+                const response = await axios.post('http://localhost:5001/api/docking/start', {
+                    smiles: smiles,
+                    target_id: target
+                });
+                
+                if (response.data.message) {
+                    showToast(response.data.message, 'success');
+                    // Start polling for status updates
+                    pollDockingStatus();
+                }
+                
+            } catch (error) {
+                dockingInProgress = false;
+                const errorMsg = error.response?.data?.error || error.message;
+                updateStatus('Error', 'Error', 'Failed');
+                showToast(`Docking failed: ${errorMsg}`, 'error');
+            }
+        }
+
+        // Poll docking status
+        async function pollDockingStatus() {
+            const pollInterval = setInterval(async () => {
+                try {
+                    const response = await axios.get('http://localhost:5001/api/docking/status');
+                    const status = response.data;
+                    
+                    updateStatus(
+                        status.status === 'preparing' ? 'Preparing...' : 
+                        status.status === 'docking' ? 'Docking...' :
+                        status.status === 'analyzing' ? 'Analyzing...' :
+                        status.status === 'completed' ? 'Ready' : 'Error',
+                        status.status === 'idle' ? 'Ready' : 'Processing...',
+                        status.message || status.status
+                    );
+                    
+                    if (status.status === 'completed') {
+                        clearInterval(pollInterval);
+                        dockingInProgress = false;
+                        displayResults(status.results);
+                        showToast('Docking completed successfully!', 'success');
+                        
+                        // Load results into viewer
+                        const outputFile = status.results?.output_file || status.output_file;
+                        if (outputFile) {
+                            loadMoleculeFromAPI(outputFile);
+                        }
+                    } else if (status.status === 'error') {
+                        clearInterval(pollInterval);
+                        dockingInProgress = false;
+                        showToast(`Docking failed: ${status.message}`, 'error');
+                    }
+                    
+                } catch (error) {
+                    console.error('Error polling status:', error);
+                }
+            }, 2000);
+        }
+
+        // Load molecule from API
+        async function loadMoleculeFromAPI(filename) {
+            try {
+                const response = await axios.get(`http://localhost:5001/api/docking/results/${filename}`);
+                if (response.data) {
+                    // Load the molecule data into viewer
+                    loadMolecule(response.data, 'pdbqt');
+                }
+            } catch (error) {
+                console.error('Error loading molecule:', error);
+            }
+        }
+
+        // Display docking results
+        function displayResults(response) {
+            const container = document.getElementById('results-container');
+            
+            // Extract actual results from response
+            const results = response.results || response;
+            
+            if (!results) {
+                container.innerHTML = `
+                    <div class="text-center py-8 text-gray-500">
+                        <i class="fas fa-chart-bar text-4xl mb-3"></i>
+                        <p>No results available</p>
+                    </div>
+                `;
+                return;
+            }
+
+            const affinity = results.best_pose?.affinity || results.affinity || 'N/A';
+            const rmsd = results.best_pose?.rmsd || results.rmsd_ub || 'N/A';
+            const target = results.target_name || results.target_id || 'Unknown';
+            const poses = results.pose_count || 'N/A';
+
+            container.innerHTML = `
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                    <div class="bg-blue-50 p-4 rounded-lg">
+                        <div class="text-2xl font-bold text-blue-600">${affinity}</div>
+                        <div class="text-sm text-gray-600">Affinity (kcal/mol)</div>
+                    </div>
+                    <div class="bg-green-50 p-4 rounded-lg">
+                        <div class="text-2xl font-bold text-green-600">${rmsd}</div>
+                        <div class="text-sm text-gray-600">RMSD</div>
+                    </div>
+                    <div class="bg-purple-50 p-4 rounded-lg">
+                        <div class="text-2xl font-bold text-purple-600">${target}</div>
+                        <div class="text-sm text-gray-600">Target</div>
+                    </div>
+                    <div class="bg-orange-50 p-4 rounded-lg">
+                        <div class="text-2xl font-bold text-orange-600">${poses}</div>
+                        <div class="text-sm text-gray-600">Poses</div>
+                    </div>
+                </div>
+                <div class="mt-4 p-4 bg-gray-50 rounded-lg">
+                    <h3 class="font-semibold mb-2">Detailed Results</h3>
+                    <div class="text-sm space-y-1">
+                        <p><strong>Ligand SMILES:</strong> ${results.smiles || 'N/A'}</p>
+                        <p><strong>Target PDB:</strong> ${results.target_id || 'N/A'}</p>
+                        <p><strong>Binding Affinity:</strong> ${affinity} kcal/mol</p>
+                        <p><strong>RMSD:</strong> ${rmsd} Å</p>
+                        <p><strong>Number of Poses:</strong> ${poses}</p>
+                        ${results.timestamp ? `<p><strong>Completed:</strong> ${new Date(results.timestamp).toLocaleString()}</p>` : ''}
+                    </div>
+                    ${results.output_file || response.output_file ? `
+                        <div class="mt-3">
+                            <button onclick="downloadResults('${results.output_file || response.output_file}')" class="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded text-sm">
+                                <i class="fas fa-download mr-2"></i>Download Results
+                            </button>
+                        </div>
+                    ` : ''}
+                </div>
+            `;
+        }
+
+        // Download results file
+        async function downloadResults(filename) {
+            try {
+                window.open(`http://localhost:5001/api/docking/results/${filename}`, '_blank');
+            } catch (error) {
+                showToast('Failed to download results', 'error');
+            }
+        }
+
+        // ML Prediction
+        async function runMLPrediction() {
+            const smiles = document.getElementById('ml-smiles-input').value.trim();
+            const targetProtein = document.getElementById('ml-target-protein').value;
+            const mlModel = document.getElementById('ml-model').value;
+            
+            if (!smiles) {
+                showToast('Please enter a SMILES string', 'warning');
+                return;
+            }
+
+            if (!validateMLSMILESOnInput()) {
+                showToast('Invalid SMILES format', 'error');
+                return;
+            }
+
+            showToast('Running ML predictions...', 'info');
+            
+            try {
+                const response = await axios.post('http://localhost:5001/api/ml/predict', {
+                    smiles: smiles,
+                    target_protein: targetProtein,
+                    model: mlModel
+                });
+                
+                if (response.data.success) {
+                    displayMLResults(response.data);
+                    showToast('ML predictions completed!', 'success');
+                } else {
+                    throw new Error(response.data.error || 'Prediction failed');
+                }
+                
+            } catch (error) {
+                showToast(`ML prediction failed: ${error.message}`, 'error');
+            }
+        }
+
+        // Display ML results
+        function displayMLResults(data) {
+            const container = document.getElementById('ml-results-container');
+            const predictions = data.predictions;
+            
+            let resultsHTML = '<div class="space-y-4">';
+            
+            if (predictions.admet) {
+                resultsHTML += '<h4 class="font-semibold text-lg mb-3">ADMET Properties</h4>';
+                resultsHTML += '<div class="grid grid-cols-2 gap-3">';
+                
+                for (const [key, value] of Object.entries(predictions.admet)) {
+                    const percentage = (value * 100).toFixed(1);
+                    const color = value > 0.7 ? 'green' : value > 0.4 ? 'yellow' : 'red';
+                    const displayName = key.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+                    
+                    resultsHTML += `
+                        <div class="bg-gray-50 p-3 rounded-lg">
+                            <div class="text-sm font-medium">${displayName}</div>
+                            <div class="flex items-center mt-1">
+                                <div class="flex-1 bg-gray-200 rounded-full h-2 mr-2">
+                                    <div class="bg-${color}-500 h-2 rounded-full transition-all duration-500" style="width: ${percentage}%"></div>
+                                </div>
+                                <span class="text-xs font-medium">${percentage}%</span>
+                            </div>
+                        </div>
+                    `;
+                }
+                resultsHTML += '</div>';
+            }
+
+            if (predictions.bioactivity) {
+                resultsHTML += '<h4 class="font-semibold text-lg mb-3">Bioactivity Scores</h4>';
+                resultsHTML += '<div class="grid grid-cols-2 gap-3">';
+                
+                for (const [key, value] of Object.entries(predictions.bioactivity)) {
+                    const percentage = (value * 100).toFixed(1);
+                    const displayName = key.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+                    
+                    resultsHTML += `
+                        <div class="bg-blue-50 p-3 rounded-lg">
+                            <div class="text-sm font-medium">${displayName}</div>
+                            <div class="flex items-center mt-1">
+                                <div class="flex-1 bg-gray-200 rounded-full h-2 mr-2">
+                                    <div class="bg-blue-500 h-2 rounded-full transition-all duration-500" style="width: ${percentage}%"></div>
+                                </div>
+                                <span class="text-xs font-medium">${percentage}%</span>
+                            </div>
+                        </div>
+                    `;
+                }
+                resultsHTML += '</div>';
+            }
+
+            if (predictions.toxicity) {
+                resultsHTML += '<h4 class="font-semibold text-lg mb-3">Toxicity Assessment</h4>';
+                resultsHTML += '<div class="grid grid-cols-2 gap-3">';
+                
+                for (const [key, value] of Object.entries(predictions.toxicity)) {
+                    const percentage = (value * 100).toFixed(1);
+                    const displayName = key.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+                    const color = value > 0.2 ? 'red' : value > 0.1 ? 'yellow' : 'green';
+                    
+                    resultsHTML += `
+                        <div class="bg-red-50 p-3 rounded-lg">
+                            <div class="text-sm font-medium">${displayName}</div>
+                            <div class="flex items-center mt-1">
+                                <div class="flex-1 bg-gray-200 rounded-full h-2 mr-2">
+                                    <div class="bg-${color}-500 h-2 rounded-full transition-all duration-500" style="width: ${percentage}%"></div>
+                                </div>
+                                <span class="text-xs font-medium">${percentage}%</span>
+                            </div>
+                        </div>
+                    `;
+                }
+                resultsHTML += '</div>';
+            }
+
+            if (predictions.solubility) {
+                resultsHTML += '<h4 class="font-semibold text-lg mb-3">Physicochemical Properties</h4>';
+                resultsHTML += '<div class="grid grid-cols-2 gap-3">';
+                
+                for (const [key, value] of Object.entries(predictions.solubility)) {
+                    const displayName = key.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+                    let unit = '';
+                    let color = 'blue';
+                    
+                    if (key.includes('solubility')) {
+                        unit = ' logS';
+                        color = value > 0 ? 'green' : value > -3 ? 'yellow' : 'red';
+                    } else if (key.includes('lipophilicity')) {
+                        unit = ' logP';
+                        color = value < 3 ? 'green' : value < 5 ? 'yellow' : 'red';
+                    } else if (key.includes('permeability')) {
+                        unit = '';
+                        color = value > 0.7 ? 'green' : value > 0.4 ? 'yellow' : 'red';
+                    } else if (key.includes('area')) {
+                        unit = ' Å²';
+                        color = value < 90 ? 'green' : value < 140 ? 'yellow' : 'red';
+                    } else if (key.includes('bonds')) {
+                        unit = '';
+                        color = value < 10 ? 'green' : value < 15 ? 'yellow' : 'red';
+                    }
+                    
+                    resultsHTML += `
+                        <div class="bg-purple-50 p-3 rounded-lg">
+                            <div class="text-sm font-medium">${displayName}</div>
+                            <div class="text-lg font-bold text-purple-600">${value}${unit}</div>
+                        </div>
+                    `;
+                }
+                resultsHTML += '</div>';
+            }
+
+            resultsHTML += '</div>';
+            container.innerHTML = resultsHTML;
+
+            // Update charts
+            updateMLCharts(predictions);
+        }
+
+        // Update ML charts
+        function updateMLCharts(data) {
+            // ADMET Chart
+            if (data.admet) {
+                const admetData = [{
+                    x: Object.keys(data.admet).map(key => key.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())),
+                    y: Object.values(data.admet),
+                    type: 'bar',
+                    marker: {color: 'rgb(99, 102, 241)'}
+                }];
+
+                const admetLayout = {
+                    title: 'ADMET Properties',
+                    xaxis: {title: 'Property', tickangle: -45},
+                    yaxis: {title: 'Score', range: [0, 1]},
+                    margin: {b: 100}
+                };
+
+                Plotly.newPlot('admet-chart', admetData, admetLayout);
+            }
+
+            // Bioactivity Chart
+            if (data.bioactivity) {
+                const bioactivityData = [{
+                    x: Object.keys(data.bioactivity).map(key => key.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())),
+                    y: Object.values(data.bioactivity),
+                    type: 'bar',
+                    marker: {color: 'rgb(34, 197, 94)'}
+                }];
+
+                const bioactivityLayout = {
+                    title: 'Bioactivity Scores',
+                    xaxis: {title: 'Disease Target', tickangle: -45},
+                    yaxis: {title: 'Score', range: [0, 1]},
+                    margin: {b: 100}
+                };
+
+                Plotly.newPlot('bioactivity-chart', bioactivityData, bioactivityLayout);
+            }
+        }
+
+        // Handle file upload
+        function handleFileUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const content = e.target.result;
+                const format = file.name.split('.').pop().toLowerCase();
+                loadMolecule(content, format);
+            };
+            reader.readAsText(file);
+        }
+
+        // Load molecule into viewer
+        function loadMolecule(data, format) {
+            if (!viewer) {
+                initViewer();
+            }
+            
+            viewer.clear();
+            viewer.addModel(data, format);
+            viewer.setStyle({}, {stick: {color: 'spectrum'}});
+            viewer.zoomTo();
+            viewer.render();
+            
+            showToast('Molecule loaded and visualized successfully', 'success');
+        }
+
+        // Reset viewer
+        function resetView() {
+            if (viewer) {
+                viewer.zoomTo();
+                viewer.render();
+                showToast('View reset', 'info');
+            }
+        }
+
+        // Toggle visualization style
+        function toggleStyle() {
+            if (!viewer) return;
+            
+            const styles = ['stick', 'sphere', 'line', 'cartoon'];
+            const currentIndex = styles.indexOf(currentStyle);
+            currentStyle = styles[(currentIndex + 1) % styles.length];
+            
+            viewer.setStyle({}, { [currentStyle]: {color: 'spectrum'} });
+            viewer.render();
+            showToast(`Style changed to ${currentStyle}`, 'info');
+        }
+
+        // Clear results
+        function clearResults() {
+            document.getElementById('results-container').innerHTML = `
+                <div class="text-center py-8 text-gray-500">
+                    <i class="fas fa-chart-bar text-4xl mb-3"></i>
+                    <p>No results available yet</p>
+                    <p class="text-sm">Run a docking simulation to see results</p>
+                </div>
+            `;
+            
+            if (viewer) {
+                viewer.clear();
+                viewer.render();
+            }
+            
+            updateStatus('Not loaded', 'Ready', 'Idle');
+            showToast('Results cleared', 'info');
+        }
+
+        // Run comparison across all targets
+        async function runComparison() {
+            const smiles = document.getElementById('comparison-smiles').value.trim();
+            
+            if (!smiles) {
+                showToast('Please enter a SMILES string', 'warning');
+                return;
+            }
+
+            showToast('Comparing across all disease targets...', 'info');
+            
+            try {
+                const response = await axios.post('http://localhost:5001/api/comparison', {
+                    smiles: smiles
+                });
+                
+                if (response.data.success) {
+                    displayComparisonResults(response.data);
+                    showToast('Comparison completed!', 'success');
+                } else {
+                    throw new Error(response.data.error || 'Comparison failed');
+                }
+                
+            } catch (error) {
+                showToast(`Comparison failed: ${error.message}`, 'error');
+            }
+        }
+
+        // Display comparison results
+        function displayComparisonResults(data) {
+            const results = data.results;
+            
+            // Update individual target displays
+            updateTargetDisplay('covid-analysis', results['6LU7']);
+            updateTargetDisplay('alzheimer-analysis', results['1ACJ']);
+            updateTargetDisplay('diabetes-analysis', results['1PZS']);
+            
+            // Show detailed results table
+            const tableContainer = document.getElementById('comparison-table');
+            let tableHTML = `
+                <div class="overflow-x-auto">
+                    <table class="min-w-full bg-white border border-gray-300 rounded-lg">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Target</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Disease</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">PDB ID</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Affinity (kcal/mol)</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">RMSD (Å)</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Poses</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Confidence</th>
+                                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Rank</th>
+                            </tr>
+                        </thead>
+                        <tbody class="bg-white divide-y divide-gray-200">
+            `;
+            
+            let rank = 1;
+            for (const [targetId, result] of Object.entries(results)) {
+                const rankBadge = targetId === data.best_target ? 
+                    '<span class="px-2 py-1 text-xs font-semibold rounded-full bg-green-100 text-green-800">Best</span>' : 
+                    `<span class="px-2 py-1 text-xs font-semibold rounded-full bg-gray-100 text-gray-800">#${rank}</span>`;
+                
+                tableHTML += `
+                    <tr class="${targetId === data.best_target ? 'bg-green-50' : ''}">
+                        <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">${targetId}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${result.target_name}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${result.pdb_id}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 font-semibold">${result.affinity}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${result.rmsd}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${result.pose_count}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${(result.confidence * 100).toFixed(1)}%</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm">${rankBadge}</td>
+                    </tr>
+                `;
+                rank++;
+            }
+            
+            tableHTML += `
+                        </tbody>
+                    </table>
+                </div>
+                <div class="mt-4 p-4 bg-blue-50 rounded-lg">
+                    <p class="text-sm text-blue-800">
+                        <strong>Best Target:</strong> ${results[data.best_target].target_name} (${data.best_target}) 
+                        with affinity of ${results[data.best_target].affinity} kcal/mol
+                    </p>
+                </div>
+            `;
+            
+            tableContainer.innerHTML = tableHTML;
+            document.getElementById('comparison-results').classList.remove('hidden');
+        }
+
+        // Update individual target display
+        function updateTargetDisplay(elementId, result) {
+            const element = document.getElementById(elementId);
+            
+            const affinityColor = result.affinity < -8 ? 'green' : result.affinity < -6 ? 'yellow' : 'red';
+            const confidenceColor = result.confidence > 0.8 ? 'green' : result.confidence > 0.6 ? 'yellow' : 'red';
+            
+            element.innerHTML = `
+                <div class="p-4">
+                    <div class="mb-3">
+                        <div class="text-2xl font-bold text-${affinityColor}-600">${result.affinity}</div>
+                        <div class="text-xs text-gray-500">Affinity (kcal/mol)</div>
+                    </div>
+                    <div class="space-y-2 text-sm">
+                        <div class="flex justify-between">
+                            <span>RMSD:</span>
+                            <span class="font-medium">${result.rmsd} Å</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span>Poses:</span>
+                            <span class="font-medium">${result.pose_count}</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span>Confidence:</span>
+                            <span class="font-medium text-${confidenceColor}-600">${(result.confidence * 100).toFixed(1)}%</span>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Check backend health
+        async function checkBackendHealth() {
+            try {
+                const response = await axios.get('http://localhost:5001/api/health');
+                const health = response.data;
+                
+                if (health.status === 'healthy') {
+                    showToast('Backend connection established', 'success');
+                    
+                    // Update status based on backend capabilities
+                    if (!health.vina_available) {
+                        showToast('Warning: AutoDock Vina not found', 'warning');
+                    }
+                    
+                    // Check receptor files
+                    const missingReceptors = Object.entries(health.receptors)
+                        .filter(([id, exists]) => !exists)
+                        .map(([id]) => id);
+                    
+                    if (missingReceptors.length > 0) {
+                        showToast(`Warning: Missing receptor files for ${missingReceptors.join(', ')}`, 'warning');
+                    }
+                } else {
+                    showToast('Backend health check failed', 'error');
+                }
+            } catch (error) {
+                showToast('Backend not available - some features may be limited', 'warning');
+                console.error('Backend health check failed:', error);
+            }
+        }
+
+        // Initialize on page load
+        document.addEventListener('DOMContentLoaded', function() {
+            initViewer();
+            updateStatus('Not loaded', 'Ready', 'Idle');
+            checkBackendHealth();
+        });
+    </script>
+</body>
+</html>

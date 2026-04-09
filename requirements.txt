@@ -1,0 +1,6 @@
+flask
+flask-cors
+rdkit
+pandas
+biopython
+requests
